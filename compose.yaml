@@ -1,0 +1,58 @@
+# Slajd 49: Docker i Docker Compose — każdy element systemu działa w osobnym kontenerze.
+# Lista uruchomionych usług (`docker compose ps`) tworzy na żywo diagram architektury projektu.
+
+services:
+  # 1. Pamięć wektorowa (Slajd 52) — PostgreSQL z rozszerzeniem pgvector do liczenia podobieństwa wektorów.
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_PASSWORD: demo
+      POSTGRES_DB: rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data  # Trwały zapis bazy na dysku (nie znika po restarcie)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d rag"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+
+  # 2. Lokalny enkoder (Slajd 34, 47, 55) — serwer Hugging Face TEI zamieniający tekst na tokeny i wektory 384D.
+  embeddings:
+    # Domyślnie obraz pod Mac Apple Silicon (arm64). Na Windows/Linux x86_64 ustaw TEI_IMAGE=...:cpu-latest w .env.
+    image: ${TEI_IMAGE:-ghcr.io/huggingface/text-embeddings-inference:cpu-arm64-1.10}
+    command: --model-id intfloat/multilingual-e5-small
+    volumes:
+      - hf:/data  # Cache pobranego modelu, żeby nie ściągać go ponownie
+
+  # 3. Backend FastAPI (Slajd 56, 59, 60) — łączy enkoder (TEI), bazę (pgvector) i dekoder (Mistral API).
+  backend:
+    build: ./backend
+    env_file: .env  # Wczytuje MISTRAL_API_KEY
+    environment:
+      DATABASE_URL: postgresql://demo:demo@db:5432/rag
+      TEI_URL: http://embeddings:80
+      REGULAMIN_PATH: /data/regulamin.md
+    ports:
+      - "8000:8000"  # Dokumentacja API (Swagger): http://localhost:8000/docs
+    volumes:
+      - ./Regulamin_studiow_Tekst_ujednolicony_obowiazujacy_od_1.10.2021_r.md:/data/regulamin.md:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      embeddings:
+        condition: service_started
+
+  # 4. Frontend Streamlit — interfejs WWW pod http://localhost:8501 (rozmawia wyłącznie z backendem).
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8000
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:
+  hf:

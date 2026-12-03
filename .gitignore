@@ -1,0 +1,15 @@
+# Sekrety
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS / Edytory
+.DS_Store
+.vscode/
+.idea/
